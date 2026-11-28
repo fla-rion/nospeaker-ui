@@ -41,6 +41,8 @@ final class SpeakerController: ObservableObject {
 
     let haptics = HapticEngine()
     let virtualMIDI = VirtualMIDIPort()
+    let bridgeServer = HapticBridgeServer()
+    @Published var iPhoneHapticsEnabled = false { didSet { iPhoneHapticsEnabled ? bridgeServer.start() : bridgeServer.stop() } }
     private var process: Process?
     private var outputPipes: [Pipe] = []
     private var midiClient = MIDIClientRef()
@@ -366,6 +368,10 @@ struct ContentView: View {
             controller.haptics.onVoicesChanged = { [weak controller, weak midiPlayer] voices in
                 controller?.visualVoices = voices
                 midiPlayer?.visualVoices = voices
+                // Stream to connected iPhones
+                if controller?.iPhoneHapticsEnabled == true {
+                    controller?.bridgeServer.broadcast(voices: voices)
+                }
             }
             midiPlayer.onLog = { message in controller.logMIDI(message) }
             midiPlayer.trackpadAssignment = controller.trackpadAssignment
@@ -412,6 +418,42 @@ struct ContentView: View {
                         Button("Rescan") { controller.rescanTrackpads() }
                         Text(controller.availableTrackpads.isEmpty ? "No trackpads active" : "\(controller.availableTrackpads.count) trackpad\(controller.availableTrackpads.count == 1 ? "" : "s") active").font(.caption).foregroundColor(.secondary)
                     }
+                }
+                // iPhone / Browser Haptics via local WebSocket bridge
+                GroupBox("iPhone / Browser") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Web Audio Bridge aktivieren", isOn: $controller.iPhoneHapticsEnabled)
+                        if controller.iPhoneHapticsEnabled {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(controller.bridgeServer.connectedCount > 0 ? Color.green : Color.orange)
+                                    .frame(width: 8, height: 8)
+                                Text(controller.bridgeServer.connectedCount > 0
+                                     ? "\(controller.bridgeServer.connectedCount) Client(s) verbunden"
+                                     : "Warte auf Verbindung…")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            if !controller.bridgeServer.localURL.isEmpty {
+                                HStack(spacing: 6) {
+                                    Text(controller.bridgeServer.localURL)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .foregroundColor(.accentColor)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Button {
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(controller.bridgeServer.localURL, forType: .string)
+                                    } label: { Image(systemName: "doc.on.doc").font(.caption) }
+                                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                                    Button {
+                                        NSWorkspace.shared.open(URL(string: controller.bridgeServer.localURL)!)
+                                    } label: { Image(systemName: "safari").font(.caption) }
+                                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                                }
+                            }
+                            Text("Im Safari deines iPhones öffnen (gleiches WLAN). Töne werden als Audio gespielt.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             TextField("Enter text…", text: $controller.text).textFieldStyle(.roundedBorder).onSubmit(controller.speak)

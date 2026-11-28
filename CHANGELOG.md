@@ -3,6 +3,17 @@
 All notable changes to noSpeakerUI are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.1.1] - 2026-11-28
+### Added
+- Web Audio Bridge: Mac app now starts an HTTP server (port 7724) + WebSocket server (port 7723)
+- Open the URL shown in Settings in Safari on iPhone, iPad, or any browser — same WLAN required
+- Safari receives live voice data via WebSocket and plays the same tones as the trackpad using Web Audio API (OscillatorNode, real-time frequency/amplitude updates)
+- Dark-themed web UI: frequency bars, note names, volume slider, reconnect on disconnect
+- URL is shown in the app with copy and open-in-Safari buttons
+### Note
+- iOS haptic vibration is NOT possible from Safari (Apple blocks navigator.vibrate); audio is the best available without a native app
+- For native Core Haptics on iPhone: a companion iOS app can be built (free Apple ID sufficient, no paid developer account needed)
+
 ## [2.0.1] - 2026-11-28
 ### Fixed
 - **Sound clarity**: HapticEngine renderFrame now normalizes tone amplitudes to sum=1.0 before actuation (prevents motor distortion when multiple partials or polyphonic voices were summing above 1.0)

@@ -5,3 +5,5 @@ nospeaker
 dist/
 *.zip
 build/
+*.dmg
+*.bak

@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>noSpeaker</title>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --panel: #12121a;
+    --accent: #7c6af7;
+    --green: #34d399;
+    --text: #e0e0f0;
+    --muted: #5a5a7a;
+    --bar: #2a2a3f;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100dvh; padding: 24px 16px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.5px; }
+  h1 span { color: var(--accent); }
+  .subtitle { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+  .card {
+    background: var(--panel); border-radius: 16px;
+    padding: 20px; width: 100%; max-width: 420px; margin-top: 20px;
+  }
+  .status {
+    display: flex; align-items: center; gap: 10px; font-size: 0.95rem;
+  }
+  .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--muted); flex-shrink: 0;
+    transition: background 0.3s;
+  }
+  .dot.connected { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.error { background: #f87171; }
+  #status-text { flex: 1; }
+  .btn {
+    background: var(--accent); color: #fff; border: none;
+    border-radius: 10px; padding: 12px 20px; font-size: 0.95rem;
+    font-weight: 600; cursor: pointer; width: 100%; margin-top: 12px;
+    transition: opacity 0.2s;
+  }
+  .btn:disabled { opacity: 0.4; }
+  .btn.secondary {
+    background: var(--bar); color: var(--text);
+  }
+  .vis {
+    display: flex; align-items: flex-end; gap: 4px;
+    height: 64px; margin-top: 20px;
+  }
+  .vis-bar {
+    flex: 1; border-radius: 4px 4px 0 0;
+    background: var(--accent); min-height: 2px;
+    transition: height 0.08s ease-out;
+  }
+  .voices {
+    margin-top: 16px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .voice-row {
+    display: flex; align-items: center; gap: 10px; font-size: 0.85rem;
+  }
+  .voice-hz { width: 60px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .voice-amp-bg {
+    flex: 1; height: 8px; background: var(--bar); border-radius: 4px; overflow: hidden;
+  }
+  .voice-amp-fill {
+    height: 100%; background: var(--accent); border-radius: 4px;
+    transition: width 0.08s ease-out;
+  }
+  .note {
+    font-size: 1.1rem; font-weight: 700; text-align: center;
+    min-height: 1.5em; color: var(--accent); margin-top: 10px;
+  }
+  .info { color: var(--muted); font-size: 0.8rem; margin-top: 8px; line-height: 1.5; }
+  .volume-row {
+    display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 0.85rem;
+  }
+  .volume-row label { color: var(--muted); flex-shrink: 0; }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+<h1>no<span>Speaker</span></h1>
+<div class="subtitle">Haptic Synth Audio Bridge</div>
+
+<div class="card">
+  <div class="status">
+    <div class="dot" id="dot"></div>
+    <span id="status-text">Verbinde…</span>
+  </div>
+  <div class="volume-row">
+    <label>Lautstärke</label>
+    <input type="range" id="volume" min="0" max="1" step="0.05" value="0.6">
+  </div>
+  <div class="vis" id="vis"></div>
+  <div class="voices" id="voices"></div>
+  <div class="note" id="note"></div>
+  <button class="btn secondary" id="audio-btn" onclick="unlockAudio()">🎵 Audio aktivieren</button>
+  <div class="info">
+    Safari muss einmal durch Tippen entsperrt werden (Browser-Policy).<br>
+    Die App spielt die gleichen Töne wie das Trackpad – als Audio.
+  </div>
+</div>
+
+<script>
+// ---- Audio ----
+let ctx, masterGain;
+const oscillators = {};  // key → {osc, gain}
+
+function unlockAudio() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = ctx.createGain();
+    masterGain.gain.value = parseFloat(document.getElementById('volume').value);
+    masterGain.connect(ctx.destination);
+    document.getElementById('audio-btn').textContent = '🎵 Audio aktiv';
+    document.getElementById('audio-btn').disabled = true;
+  }
+  if (ctx.state === 'suspended') ctx.resume();
+}
+
+document.getElementById('volume').addEventListener('input', e => {
+  if (masterGain) masterGain.gain.setTargetAtTime(parseFloat(e.target.value), ctx.currentTime, 0.02);
+});
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+function updateOscillators(voices) {
+  if (!ctx || ctx.state !== 'running') return;
+  const now = ctx.currentTime;
+  const activeKeys = new Set();
+
+  voices.forEach((v, i) => {
+    const key = i;  // positional key: voice 0,1,2,3
+    activeKeys.add(key);
+    if (!oscillators[key]) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = v.hz;
+      gain.gain.value = 0.001;
+      osc.connect(gain); gain.connect(masterGain);
+      osc.start();
+      oscillators[key] = { osc, gain };
+    }
+    const { osc, gain } = oscillators[key];
+    osc.frequency.setTargetAtTime(clamp(v.hz, 80, 5000), now, 0.01);
+    gain.gain.setTargetAtTime(clamp(v.amp * 0.5 / Math.max(voices.length, 1), 0, 0.8), now, 0.015);
+  });
+
+  // Silence unused oscillators
+  Object.keys(oscillators).forEach(k => {
+    if (!activeKeys.has(parseInt(k))) {
+      oscillators[k].gain.gain.setTargetAtTime(0, now, 0.03);
+    }
+  });
+}
+
+// ---- Visualizer ----
+const VIS_BARS = 32;
+const visEl = document.getElementById('vis');
+const bars = [];
+for (let i = 0; i < VIS_BARS; i++) {
+  const b = document.createElement('div');
+  b.className = 'vis-bar';
+  visEl.appendChild(b); bars.push(b);
+}
+
+const noteNames = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+function midiNote(hz) {
+  const n = Math.round(69 + 12 * Math.log2(hz / 440));
+  return noteNames[n % 12] + Math.floor(n / 12 - 1);
+}
+
+function updateUI(voices) {
+  const voicesEl = document.getElementById('voices');
+  const noteEl = document.getElementById('note');
+
+  // Bars: map each voice's frequency to a bar index
+  bars.forEach(b => b.style.height = '2px');
+  voices.forEach(v => {
+    const idx = Math.floor(clamp((Math.log2(v.hz / 100) / Math.log2(40)), 0, 0.999) * VIS_BARS);
+    const h = Math.round(clamp(v.amp, 0.05, 1) * 60);
+    bars[idx].style.height = h + 'px';
+  });
+
+  // Voice rows
+  voicesEl.innerHTML = voices.map(v =>
+    `<div class="voice-row">
+       <span class="voice-hz">${Math.round(v.hz)} Hz</span>
+       <div class="voice-amp-bg"><div class="voice-amp-fill" style="width:${Math.round(v.amp*100)}%"></div></div>
+       <span style="width:28px;text-align:right;color:var(--muted);font-size:0.78rem">${midiNote(v.hz)}</span>
+     </div>`
+  ).join('');
+
+  if (voices.length > 0) {
+    noteEl.textContent = voices.map(v => midiNote(v.hz)).join(' · ');
+  } else {
+    noteEl.textContent = '';
+    bars.forEach(b => b.style.height = '2px');
+  }
+}
+
+// ---- WebSocket ----
+const dot = document.getElementById('dot');
+const statusText = document.getElementById('status-text');
+let ws, reconnectTimer;
+
+function connect() {
+  const host = location.hostname;
+  const wsPort = 7723;
+  ws = new WebSocket(`ws://${host}:${wsPort}`);
+
+  ws.onopen = () => {
+    dot.className = 'dot connected';
+    statusText.textContent = 'Verbunden mit ' + host;
+  };
+
+  ws.onclose = () => {
+    dot.className = 'dot error';
+    statusText.textContent = 'Verbindung verloren – verbinde erneut…';
+    updateOscillators([]);
+    updateUI([]);
+    reconnectTimer = setTimeout(connect, 2500);
+  };
+
+  ws.onerror = () => {
+    dot.className = 'dot error';
+    statusText.textContent = 'Verbindungsfehler';
+  };
+
+  ws.onmessage = e => {
+    try {
+      const data = JSON.parse(e.data);
+      const voices = (data.voices || []).filter(v => v.hz > 0 && v.amp > 0.01);
+      updateOscillators(voices);
+      updateUI(voices);
+    } catch {}
+  };
+}
+
+connect();
+</script>
+</body>
+</html>
