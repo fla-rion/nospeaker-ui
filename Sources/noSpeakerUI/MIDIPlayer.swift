@@ -25,7 +25,7 @@ struct BuiltInPiece: Identifiable {
     @Published var progress = 0.0
     @Published var currentInstrument = InstrumentPreset.piano  // default for channels without GM mapping
     @Published var tempo = 1.0
-    @Published var volume = 0.8
+    @Published var volume = 1.0
     @Published var transpose = 0
     @Published var loop = false
     @Published var legato = false
@@ -171,13 +171,12 @@ struct BuiltInPiece: Identifiable {
                         }
                     }
 
-                    let isHarmony = soundingVoices.contains(where: { ($0 % 128) > note })
                     self.haptics.startVoice(
                         key: voiceKey,
                         midiNote: note,
                         preset: preset,
                         durationSeconds: hold,
-                        strength: self.volume * preset.strength * (isHarmony ? 0.7 : 1)
+                        strength: self.volume
                     )
                 } else {
                     soundingVoices.remove(voiceKey)

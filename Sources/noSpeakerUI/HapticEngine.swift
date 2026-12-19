@@ -49,6 +49,12 @@ final class HapticEngine {
     private let configurationLock = NSLock()
     private var _frequencyMode: FrequencyMode = .standard
     private var _debugEnabled = false
+    private var _boostLowNotes = true
+    /// Moves notes below 440 Hz up by whole octaves, into the range where the motor is loud.
+    var boostLowNotes: Bool {
+        get { configurationLock.lock(); defer { configurationLock.unlock() }; return _boostLowNotes }
+        set { configurationLock.lock(); _boostLowNotes = newValue; configurationLock.unlock() }
+    }
     var frequencyMode: FrequencyMode {
         get { configurationLock.lock(); defer { configurationLock.unlock() }; return _frequencyMode }
         set { configurationLock.lock(); _frequencyMode = newValue; configurationLock.unlock() }
@@ -144,18 +150,18 @@ final class HapticEngine {
     private func midiNoteToHz(_ note: Int) -> Double { 440 * pow(2, Double(note - 69) / 12) }
     private func clampHz(_ hz: Double) -> Double { min(currentFrequencyMode == .standard ? 3951 : 8000, max(98, hz)) }
 
-    func startNote(midiNote: Int, preset: InstrumentPreset, durationSeconds: Double, strength: Double = 0.8) {
+    func startNote(midiNote: Int, preset: InstrumentPreset, durationSeconds: Double, strength: Double = 1.0) {
         startVoice(key: midiNote, midiNote: midiNote, preset: preset, durationSeconds: durationSeconds, strength: strength)
     }
 
     /// Start a haptic voice using an arbitrary key (e.g. channel*128+note for multi-track MIDI).
     /// `midiNote` determines pitch; `key` is the unique slot in the voice map.
-    func startVoice(key: Int, midiNote: Int, preset: InstrumentPreset, durationSeconds: Double, strength: Double = 0.8) {
+    func startVoice(key: Int, midiNote: Int, preset: InstrumentPreset, durationSeconds: Double, strength: Double = 1.0) {
         let voice = VoiceState(preset: preset, strength: strength, startTime: CACurrentMediaTime(), duration: durationSeconds, frequency: clampHz(midiNoteToHz(midiNote)))
         queue.async { [weak self] in self?.voices[key] = voice; self?.ensureRenderer() }
     }
 
-    func startNoteSustained(midiNote: Int, preset: InstrumentPreset, strength: Double = 0.8) {
+    func startNoteSustained(midiNote: Int, preset: InstrumentPreset, strength: Double = 1.0) {
         startNote(midiNote: midiNote, preset: preset, durationSeconds: -1, strength: strength)
     }
 
@@ -182,7 +188,7 @@ final class HapticEngine {
         queue.async { [weak self] in guard let self else { return }; self.voices[midiNote]?.frequency = self.clampHz(toHz) }
     }
 
-    func playTone(frequency: Double, durationSeconds: Double, strength: Double = 0.8, preset: InstrumentPreset = .theremin) {
+    func playTone(frequency: Double, durationSeconds: Double, strength: Double = 1.0, preset: InstrumentPreset = .theremin) {
         let voice = VoiceState(preset: preset, strength: strength, startTime: CACurrentMediaTime(), duration: durationSeconds, frequency: clampHz(frequency))
         queue.async { [weak self] in self?.voices[-1] = voice; self?.ensureRenderer() }
     }
@@ -191,7 +197,7 @@ final class HapticEngine {
         let notes = [60, 64, 67, 72, 71, 67, 64, 60]
         for (index, note) in notes.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(index) * 0.14) { [weak self] in
-                self?.startNote(midiNote: note, preset: .piano, durationSeconds: 0.12, strength: 0.9)
+                self?.startNote(midiNote: note, preset: .piano, durationSeconds: 0.12, strength: 1.0)
             }
         }
     }
@@ -199,7 +205,7 @@ final class HapticEngine {
     private func ensureRenderer() {
         guard renderTimer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(10), leeway: .microseconds(500))
+        timer.schedule(deadline: .now(), leeway: .microseconds(500))
         timer.setEventHandler { [weak self] in self?.renderFrame() }
         renderTimer = timer
         timer.resume()
@@ -212,11 +218,18 @@ final class HapticEngine {
     }
 
     // Compute DurationMS aligned to a whole number of cycles of `hz`.
-    // Target ~11ms so each frame is clean without click artefacts at the boundary.
+    // Target ~20ms (as the demo does) so each frame is clean without click artefacts at the boundary.
     private func wholeCycleDurationMs(hz: Double) -> Double {
         let periodMs = 1000.0 / hz
-        let n = max(1, Int((11.0 / periodMs).rounded()))
+        let n = max(1, Int((20.0 / periodMs).rounded()))
         return Double(n) * periodMs
+    }
+
+    private func loudHz(_ voice: VoiceState) -> Double {
+        var result = voice.frequency
+        guard boostLowNotes, voice.preset != .theremin else { return result }
+        while result < 440 { result *= 2 }
+        return result
     }
 
     private func renderFrame() {
@@ -241,6 +254,9 @@ final class HapticEngine {
             DispatchQueue.main.async { [weak self] in self?.onVoicesChanged(visual) }
         }
         let polyphonic = active.count > 1
+        // The next frame starts when this one ends, so no actuation is cut off mid-cycle.
+        let frameMs = active.first.map { wholeCycleDurationMs(hz: loudHz($0.value)) } ?? 20.0
+        renderTimer?.schedule(deadline: .now() + .microseconds(Int(frameMs * 1000)), leeway: .microseconds(500))
         var tones: [[String: Any]] = []
         var melodyTones: [[String: Any]] = []
         var harmonyTones: [[String: Any]] = []
@@ -256,9 +272,9 @@ final class HapticEngine {
             } else { decay = 1.0 }
             let budget = polyphonic ? (note == melody ? 0.55 : 0.45) : 1.0
             // Whole-cycle duration aligned to the fundamental of this voice
-            let durationMs = wholeCycleDurationMs(hz: voice.frequency)
+            let durationMs = wholeCycleDurationMs(hz: loudHz(voice))
             for partial in voice.preset.partials.prefix(2) {
-                let frequency = clampHz(voice.frequency * partial.multiplier)
+                let frequency = clampHz(loudHz(voice) * partial.multiplier)
                 // Raw amplitude before normalization — will be normalized per-actuation below
                 let amplitude = partial.amplitude * attack * decay * budget * voice.strength
                 let tone: [String: Any] = ["Type": "Sine", "Amplitude": amplitude, "DurationMS": durationMs, "DelayMS": 0.0, "FrequencykHz": frequency / 1000]

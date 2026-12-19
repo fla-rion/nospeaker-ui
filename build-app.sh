@@ -21,6 +21,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp build/noSpeakerUI "$app/Contents/MacOS/noSpeakerUI"
 cp nospeaker "$app/Contents/Resources/nospeaker"
 cp "$PWD/Resources/nospeakerCA.crt" "$app/Contents/Resources/nospeakerCA.crt"
+cp Resources/nospeaker_bridge.html "$app/Contents/Resources/nospeaker_bridge.html"
 mkdir -p "$app/Contents/Resources/midi"
 cp Resources/midi/*.mid "$app/Contents/Resources/midi/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
@@ -32,8 +33,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key><string>com.a90.nospeakerui</string>
     <key>CFBundleName</key><string>noSpeakerUI</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>2.1.1</string>
-    <key>CFBundleVersion</key><string>211</string>
+    <key>CFBundleShortVersionString</key><string>2.1.2</string>
+    <key>CFBundleVersion</key><string>212</string>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
@@ -42,8 +43,8 @@ PLIST
 codesign --force --deep --sign - --entitlements noSpeakerUI.entitlements "$app"
 echo "Built universal app at $app"
 
-dmg_stage="/tmp/dmg_stage211"
-dmg="noSpeakerUI-2.1.1.dmg"
+dmg_stage="/tmp/dmg_stage212"
+dmg="noSpeakerUI-2.1.2.dmg"
 rm -rf "$dmg_stage" "$dmg"
 mkdir -p "$dmg_stage"
 cp -R "$app" "$dmg_stage/"
@@ -56,5 +57,5 @@ echo "Certificate installed successfully!"
 read -p "Press Enter to close..."
 INSTALLER
 chmod +x "$dmg_stage/Zertifikat installieren.command"
-hdiutil create -volname "noSpeakerUI 2.1.1" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg"
+hdiutil create -volname "noSpeakerUI 2.1.2" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg"
 echo "Built $dmg"

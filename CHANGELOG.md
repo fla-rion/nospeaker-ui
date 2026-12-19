@@ -3,6 +3,15 @@
 All notable changes to noSpeakerUI are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.1.2] - 2026-12-19
+### Fixed
+- Keyboard, MIDI playback and virtual MIDI now drive the motor at full strength at 100 % volume (was 45–80 %)
+- Keyboard volume now takes effect (new slider)
+- Actuations are no longer cut off every 10 ms; each one ends on a whole cycle
+- Web Audio Bridge page is included in the app bundle
+### Added
+- "Tiefe Töne lauter": notes below 440 Hz are played octaves higher, where the motor is louder (on by default)
+
 ## [2.1.1] - 2026-11-28
 ### Added
 - Web Audio Bridge: Mac app now starts an HTTP server (port 7724) + WebSocket server (port 7723)

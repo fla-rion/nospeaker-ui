@@ -30,12 +30,13 @@ final class SpeakerController: ObservableObject {
     @Published var trackpadAssignment: HapticEngine.TrackpadAssignment = .auto { didSet { haptics.trackpadAssignment = trackpadAssignment } }
     @Published var availableTrackpads: [(id: UInt64, name: String, isBuiltIn: Bool)] = []
     @Published var keyboardTempo = 1.0
-    @Published var keyboardVolume = 0.8
+    @Published var keyboardVolume = 1.0
     @Published var midiClockRunning = false
     @Published var virtualMIDIEnabled = true { didSet { virtualMIDIEnabled ? virtualMIDI.start() : virtualMIDI.stop() } }
     @Published var legato = false
     @Published var portamentoMilliseconds = 40.0
     @Published var frequencyMode: HapticEngine.FrequencyMode = .standard { didSet { haptics.frequencyMode = frequencyMode } }
+    @Published var boostLowNotes = true { didSet { haptics.boostLowNotes = boostLowNotes } }
     @Published var debugRender = false { didSet { haptics.debugEnabled = debugRender } }
     @Published private(set) var flashingNotes = Set<Int>()
 
@@ -59,7 +60,7 @@ final class SpeakerController: ObservableObject {
             guard let self else { return }
             let presets = InstrumentPreset.allCases
             let preset = presets[max(0, min(presets.count - 1, channel))]
-            let strength = Double(velocity) / 127.0 * self.keyboardVolume
+            let strength = (Double(velocity) / 127.0).squareRoot() * self.keyboardVolume
             if channel == 9 { self.haptics.startNote(midiNote: note, preset: .xylophone, durationSeconds: 0.16, strength: strength) }
             else { self.haptics.startNoteSustained(midiNote: note, preset: preset, strength: strength) }
             self.flashingNotes.insert(note)
@@ -107,7 +108,7 @@ final class SpeakerController: ObservableObject {
         if legato, let previous, previous != midiNote {
             haptics.stopNote(midiNote: previous)
         }
-        haptics.startNoteSustained(midiNote: midiNote, preset: keyboardInstrument)
+        haptics.startNoteSustained(midiNote: midiNote, preset: keyboardInstrument, strength: keyboardVolume)
     }
     func releaseNote(_ midiNote: Int) {
         if sustainPedal { sustainedKeys.insert(midiNote); return }
@@ -476,6 +477,8 @@ struct ContentView: View {
             Text("Click a key or use A W S E D F T G Y H U J K. Hold to play; release to stop.").foregroundColor(.secondary)
             Picker("Instrument", selection: $controller.keyboardInstrument) { ForEach(InstrumentPreset.allCases) { Text($0.rawValue).tag($0) } }.frame(width: 200)
             HStack { Button("<<") { controller.octave = max(1, controller.octave - 1) }.disabled(controller.octave <= 1); Text("Octave \(controller.octave) (C\(controller.octave)–B\(controller.octave))"); Button(">>") { controller.octave = min(7, controller.octave + 1) }.disabled(controller.octave >= 7); Toggle("Legato", isOn: $controller.legato) }
+            HStack { Text("Lautstärke"); Slider(value: $controller.keyboardVolume, in: 0...1); Text("\(Int(controller.keyboardVolume * 100))%") }
+            Toggle("Tiefe Töne lauter (höhere Oktave)", isOn: $controller.boostLowNotes)
             HStack { Text("Portamento Time"); Slider(value: $controller.portamentoMilliseconds, in: 0...200); Text("\(Int(controller.portamentoMilliseconds)) ms") }
             HStack {
                 Picker("Preset", selection: $selectedPresetID) {
@@ -602,6 +605,7 @@ struct ContentView: View {
             Picker("Polyphony Limit", selection: $midiPlayer.polyphonyLimit) { ForEach(1...8, id: \.self) { Text("\($0) voices").tag($0) } }
             HStack { Text("Portamento Time"); Slider(value: $midiPlayer.portamentoMilliseconds, in: 0...200); Text("\(Int(midiPlayer.portamentoMilliseconds)) ms") }
             HStack { Text("Strength"); Slider(value: $midiPlayer.volume, in: 0...1); Text("\(Int(midiPlayer.volume * 100))%") }
+            Toggle("Tiefe Töne lauter (höhere Oktave)", isOn: $controller.boostLowNotes)
             Text("Tip: Convert sheet music to MIDI at musescore.com").font(.caption).foregroundColor(.secondary)
         }.padding(.top, 10)
     }
